@@ -51,7 +51,7 @@ jobs:
 
       - name: Comment PR with coverage
         if: always()
-        uses: marocchino/sticky-pull-request-comment@v2
+        uses: marocchino/sticky-pull-request-comment@v3
         with:
           message: |
             ## Test Coverage Report
