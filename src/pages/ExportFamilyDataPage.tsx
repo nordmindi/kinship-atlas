@@ -8,7 +8,7 @@ import { Download, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 const ExportFamilyDataPage = () => {
-  const { user, isLoading: authLoading, isAdmin } = useAuth();
+  const { user, isLoading: authLoading, canWrite } = useAuth();
   const navigate = useNavigate();
 
   const handleClose = () => {
@@ -27,7 +27,7 @@ const ExportFamilyDataPage = () => {
     return <Navigate to="/auth" replace />;
   }
 
-  if (!isAdmin) {
+  if (!canWrite) {
     return (
       <MobileLayout
         currentUser={{
@@ -41,7 +41,7 @@ const ExportFamilyDataPage = () => {
           <div className="text-center">
             <h2 className="text-xl font-bold mb-2">Access Denied</h2>
             <p className="text-muted-foreground">
-              Only administrators can export family data. Please contact an administrator if you need access.
+              Editors and administrators can export family data. A viewer can look at the tree, but cannot download it.
             </p>
             <Button onClick={() => navigate('/')} className="mt-4">
               Go Home

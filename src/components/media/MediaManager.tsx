@@ -24,6 +24,7 @@ import { MediaItem, MediaUpload, uploadMedia, getUserMedia, deleteMedia, updateM
 import { toast } from '@/hooks/use-toast';
 import { formatDistanceToNow } from 'date-fns';
 import { getAccessibleStorageUrl } from '@/utils/storageUrl';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface MediaManagerProps {
   onSelectMedia?: (media: MediaItem) => void;
@@ -42,6 +43,8 @@ const MediaManager: React.FC<MediaManagerProps> = ({
   filterByType,
   multiSelect = false
 }) => {
+  const { canWrite, isAdmin } = useAuth();
+  const allowUpload = showUploadButton && canWrite;
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -216,7 +219,7 @@ const MediaManager: React.FC<MediaManagerProps> = ({
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold">Media Library</h2>
-        {showUploadButton && (
+        {allowUpload && (
           <div className="flex items-center gap-2">
             <input
               ref={fileInputRef}
@@ -263,7 +266,7 @@ const MediaManager: React.FC<MediaManagerProps> = ({
       </div>
 
       {/* Upload Drop Zone */}
-      {showUploadButton && (
+      {allowUpload && (
         <div
           className="border-2 border-dashed border-muted-foreground/25 rounded-lg p-8 text-center mb-4 hover:border-muted-foreground/50 transition-colors"
           onDrop={handleDrop}
@@ -289,7 +292,7 @@ const MediaManager: React.FC<MediaManagerProps> = ({
           <div className="text-center py-8 text-muted-foreground">
             <ImageIcon className="h-12 w-12 mx-auto mb-2 opacity-50" />
             <p>No media found</p>
-            {showUploadButton && (
+            {allowUpload && (
               <p className="text-sm">Upload some files to get started</p>
             )}
           </div>
@@ -399,6 +402,7 @@ const MediaManager: React.FC<MediaManagerProps> = ({
                   {/* Action buttons */}
                   <div className="flex items-center justify-between mt-2">
                     <div className="flex items-center gap-1">
+                      {canWrite && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -411,6 +415,8 @@ const MediaManager: React.FC<MediaManagerProps> = ({
                       >
                         <Edit3 className="h-3 w-3" />
                       </Button>
+                      )}
+                      {isAdmin && (
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
                           <Button
@@ -440,6 +446,7 @@ const MediaManager: React.FC<MediaManagerProps> = ({
                           </AlertDialogFooter>
                         </AlertDialogContent>
                       </AlertDialog>
+                      )}
                     </div>
                     
                     <Button

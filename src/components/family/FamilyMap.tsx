@@ -1,8 +1,13 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { FamilyMember } from '@/types';
-import mapboxgl from 'mapbox-gl';
-import 'mapbox-gl/dist/mapbox-gl.css';
+import * as maplibregl from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import 'maplibre-gl/dist/maplibre-gl.css';
+
+// The bundled library looks for its worker beside the vendor chunk. Vite publishes
+// that file under its own name, so the map has to be told where it is.
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Modal } from '@/components/ui/modal';
@@ -37,10 +42,8 @@ import {
 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 
-// Get Mapbox token from environment variables
-// SECURITY: Never hardcode Mapbox tokens in source code
-// Get your token from: https://account.mapbox.com/access-tokens/
-const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
+// OpenStreetMap streets, drawn by MapLibre. No API token.
+const MAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 
 interface FamilyMapProps {
   members: FamilyMember[];
@@ -56,9 +59,9 @@ interface MapStats {
 
 const FamilyMap: React.FC<FamilyMapProps> = ({ members, onSelectMember }) => {
   const mapContainer = useRef<HTMLDivElement>(null);
-  const map = useRef<mapboxgl.Map | null>(null);
-  const markersRef = useRef<mapboxgl.Marker[]>([]);
-  const currentLocationMarkerRef = useRef<mapboxgl.Marker | null>(null);
+  const map = useRef<maplibregl.Map | null>(null);
+  const markersRef = useRef<maplibregl.Marker[]>([]);
+  const currentLocationMarkerRef = useRef<maplibregl.Marker | null>(null);
   const [mapLoaded, setMapLoaded] = useState<boolean>(false);
   const [selectedMember, setSelectedMember] = useState<FamilyMember | null>(null);
   const [showMemberModal, setShowMemberModal] = useState<boolean>(false);
@@ -129,25 +132,11 @@ const FamilyMap: React.FC<FamilyMapProps> = ({ members, onSelectMember }) => {
   // Initialize map
   useEffect(() => {
     if (!mapContainer.current || map.current) return;
-    
-    // SECURITY: Mapbox token must be provided via environment variable
-    if (!MAPBOX_TOKEN) {
-      console.error('Mapbox token not configured. Set VITE_MAPBOX_TOKEN in .env.local');
-      toast({
-        title: "Mapbox Token Missing",
-        description: "Mapbox token is required for the Family Map feature. Please configure VITE_MAPBOX_TOKEN in your environment.",
-        variant: "destructive"
-      });
-      return;
-    }
-    
+
     try {
-      mapboxgl.accessToken = MAPBOX_TOKEN;
-      
-      map.current = new mapboxgl.Map({
+      map.current = new maplibregl.Map({
         container: mapContainer.current,
-        style: 'mapbox://styles/mapbox/streets-v12',
-        projection: 'globe',
+        style: MAP_STYLE,
         zoom: 2,
         center: [0, 20],
         pitch: 0,
@@ -156,18 +145,18 @@ const FamilyMap: React.FC<FamilyMapProps> = ({ members, onSelectMember }) => {
 
       // Add navigation controls
       map.current.addControl(
-        new mapboxgl.NavigationControl({
+        new maplibregl.NavigationControl({
           visualizePitch: true,
         }),
         'top-right'
       );
 
       // Add fullscreen control
-      map.current.addControl(new mapboxgl.FullscreenControl(), 'top-right');
+      map.current.addControl(new maplibregl.FullscreenControl(), 'top-right');
 
       // Add geolocate control
       map.current.addControl(
-        new mapboxgl.GeolocateControl({
+        new maplibregl.GeolocateControl({
           positionOptions: {
             enableHighAccuracy: true
           },
@@ -177,33 +166,19 @@ const FamilyMap: React.FC<FamilyMapProps> = ({ members, onSelectMember }) => {
         'top-right'
       );
 
-      // Add atmosphere and fog effects
-      map.current.on('style.load', () => {
-        if (!map.current) return;
-        
-        map.current.setFog({
-          color: 'rgb(186, 210, 235)',
-          'high-color': 'rgb(36, 92, 223)',
-          'horizon-blend': 0.02,
-        });
-        
+      map.current.on('load', () => {
         setMapLoaded(true);
       });
 
       // Error handler
       map.current.on('error', (e) => {
+        if (e.sourceId || e.tile) return;
         console.error('Map error:', e);
         setMapError(true);
         
         // Show specific error message based on error type
         if (e.error && e.error.message) {
-          if (e.error.message.includes('token') || e.error.message.includes('unauthorized')) {
-            toast({
-              title: "Mapbox Token Issue",
-              description: "The map token may be expired or invalid. Please check the Mapbox configuration.",
-              variant: "destructive"
-            });
-          } else if (e.error.message.includes('network') || e.error.message.includes('connection')) {
+          if (e.error.message.includes('network') || e.error.message.includes('connection') || e.error.message.includes('Failed to fetch')) {
             toast({
               title: "Network Error",
               description: "Please check your internet connection and try again.",
@@ -279,7 +254,7 @@ const FamilyMap: React.FC<FamilyMapProps> = ({ members, onSelectMember }) => {
         `;
         
         // Create the marker and add it to the map
-        const marker = new mapboxgl.Marker(markerEl)
+        const marker = new maplibregl.Marker(markerEl)
           .setLngLat([member.currentLocation.lng, member.currentLocation.lat])
           .addTo(map.current);
         
@@ -306,7 +281,7 @@ const FamilyMap: React.FC<FamilyMapProps> = ({ members, onSelectMember }) => {
       // Fit map to show all markers if there are any
       if (membersWithLocation.length > 0 && map.current) {
         // Create bounds from all marker positions
-        const bounds = new mapboxgl.LngLatBounds();
+        const bounds = new maplibregl.LngLatBounds();
         membersWithLocation.forEach(member => {
           if (member.currentLocation) {
             bounds.extend([member.currentLocation.lng, member.currentLocation.lat]);
@@ -350,7 +325,7 @@ const FamilyMap: React.FC<FamilyMapProps> = ({ members, onSelectMember }) => {
     );
 
     if (map.current && membersWithLocation.length > 0) {
-      const bounds = new mapboxgl.LngLatBounds();
+      const bounds = new maplibregl.LngLatBounds();
       membersWithLocation.forEach(member => {
         if (member.currentLocation) {
           bounds.extend([member.currentLocation.lng, member.currentLocation.lat]);
@@ -391,7 +366,7 @@ const FamilyMap: React.FC<FamilyMapProps> = ({ members, onSelectMember }) => {
           } else {
             const el = document.createElement('div');
             el.className = 'w-4 h-4 bg-blue-600 rounded-full border-2 border-white shadow';
-            currentLocationMarkerRef.current = new mapboxgl.Marker(el)
+            currentLocationMarkerRef.current = new maplibregl.Marker(el)
               .setLngLat([lng, lat])
               .addTo(map.current!);
           }
@@ -537,23 +512,9 @@ const FamilyMap: React.FC<FamilyMapProps> = ({ members, onSelectMember }) => {
               <MapPin className="h-16 w-16 text-gray-400 mb-4" />
               <h3 className="text-lg font-semibold text-gray-700 mb-2">Map Unavailable</h3>
               <p className="text-center text-gray-600 px-4 mb-4">
-                Could not load the map. This is likely due to a Mapbox token issue.
+                Could not load the map. Check the network connection and try again.
               </p>
-              
-              <div className="bg-white rounded-lg p-4 mb-4 max-w-md w-full">
-                <h4 className="font-medium text-gray-800 mb-2">To fix this issue:</h4>
-                <ol className="text-sm text-gray-600 space-y-1 list-decimal list-inside">
-                  <li>Get a free Mapbox token from <a href="https://account.mapbox.com/access-tokens/" target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">mapbox.com</a></li>
-                  <li>Add it to your <code className="bg-gray-100 px-1 rounded">.env.local</code> file:</li>
-                </ol>
-                <div className="bg-gray-100 p-2 rounded mt-2 text-xs font-mono">
-                  VITE_MAPBOX_TOKEN=your_token_here
-                </div>
-                <p className="text-xs text-gray-500 mt-2">
-                  The map will work with location data once the token is configured.
-                </p>
-              </div>
-              
+
               <div className="flex gap-2">
                 <Button
                   variant="outline"

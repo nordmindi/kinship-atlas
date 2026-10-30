@@ -60,9 +60,9 @@ export default defineConfig(({ mode }) => ({
             return 'supabase-vendor';
           }
           
-          // Mapbox - heavy library, only used in map page
-          if (id.includes('node_modules/mapbox-gl/')) {
-            return 'mapbox-vendor';
+          // MapLibre - heavy library, only used in map page
+          if (id.includes('node_modules/maplibre-gl/')) {
+            return 'maplibre-vendor';
           }
           
           // TipTap - rich text editor, only used in story editing
@@ -80,11 +80,9 @@ export default defineConfig(({ mode }) => ({
           if (id.includes('node_modules/recharts/')) {
             return 'recharts-vendor';
           }
-          
-          // Radix UI components - group all together
-          if (id.includes('node_modules/@radix-ui/')) {
-            return 'radix-vendor';
-          }
+
+          // Radix stays with the app chunks. Forcing it into one vendor file
+          // creates a cycle with React and crashes on load.
           
           // Form libraries - keep together as they depend on each other
           if (id.includes('node_modules/react-hook-form/') || 

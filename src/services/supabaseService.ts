@@ -1004,6 +1004,25 @@ export const uploadFile = async (file: File, folder: string = ''): Promise<strin
     }
     
     console.log('✅ File URL generated:', url);
+
+    const mediaType = file.type.startsWith('video/')
+      ? 'video'
+      : file.type.startsWith('audio/')
+        ? 'audio'
+        : file.type.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg)$/i.test(file.name)
+          ? 'image'
+          : 'document';
+    const { error: mediaError } = await supabase.from('media').insert({
+      url,
+      user_id: user.id,
+      media_type: mediaType,
+      file_name: file.name,
+      file_size: file.size,
+    });
+    if (mediaError) {
+      console.error('Media record was not saved:', mediaError);
+    }
+
     return url;
   } catch (error) {
     console.error('Error uploading file:', error);

@@ -46,6 +46,7 @@ import { storyService } from '@/services/storyService';
 import { Artifact, CreateArtifactRequest } from '@/types/stories';
 import { getUserMedia, MediaItem } from '@/services/mediaService';
 import MediaManager from '@/components/media/MediaManager';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface ArtifactManagerProps {
   selectedArtifactIds: string[];
@@ -68,6 +69,7 @@ const ArtifactManager: React.FC<ArtifactManagerProps> = ({
   selectedArtifactIds,
   onArtifactsChange
 }) => {
+  const { canWrite } = useAuth();
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -205,6 +207,7 @@ const ArtifactManager: React.FC<ArtifactManagerProps> = ({
             <Package className="h-4 w-4" />
             Artifacts (Optional)
           </CardTitle>
+          {canWrite && (
           <Button
             type="button"
             variant="outline"
@@ -214,6 +217,7 @@ const ArtifactManager: React.FC<ArtifactManagerProps> = ({
             <Plus className="h-4 w-4 mr-1" />
             New Artifact
           </Button>
+          )}
         </div>
       </CardHeader>
       <CardContent className="space-y-4">

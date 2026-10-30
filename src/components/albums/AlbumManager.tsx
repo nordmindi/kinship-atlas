@@ -27,8 +27,10 @@ import type { FamilyMember } from '@/types';
 import { toast } from '@/hooks/use-toast';
 import AlbumCard from './AlbumCard';
 import AlbumForm from './AlbumForm';
+import { useAuth } from '@/contexts/AuthContext';
 
 const AlbumManager: React.FC = () => {
+  const { canWrite } = useAuth();
   const [albums, setAlbums] = useState<Album[]>([]);
   const [loading, setLoading] = useState(false);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -139,6 +141,7 @@ const AlbumManager: React.FC = () => {
             Organize your media by family, family member, or story category
           </p>
         </div>
+        {canWrite && (
         <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
           <DialogTrigger asChild>
             <Button>
@@ -159,6 +162,7 @@ const AlbumManager: React.FC = () => {
             />
           </DialogContent>
         </Dialog>
+        )}
       </div>
 
       {/* Tabs for organization type */}

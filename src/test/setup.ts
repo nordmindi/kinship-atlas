@@ -89,29 +89,27 @@ vi.mock('@/hooks/use-toast', () => ({
   toast: vi.fn(),
 }))
 
-// Mock Mapbox
-vi.mock('mapbox-gl', () => ({
-  default: {
-    Map: vi.fn(() => ({
-      addControl: vi.fn(),
-      on: vi.fn(),
-      setFog: vi.fn(),
-      flyTo: vi.fn(),
-      fitBounds: vi.fn(),
-      remove: vi.fn(),
-    })),
-    Marker: vi.fn(() => ({
-      setLngLat: vi.fn().mockReturnThis(),
-      addTo: vi.fn().mockReturnThis(),
-      remove: vi.fn(),
-    })),
-    LngLatBounds: vi.fn(() => ({
-      extend: vi.fn(),
-    })),
-    NavigationControl: vi.fn(),
-    FullscreenControl: vi.fn(),
-    GeolocateControl: vi.fn(),
-  }
+// Mock MapLibre
+vi.mock('maplibre-gl', () => ({
+  Map: vi.fn(() => ({
+    addControl: vi.fn(),
+    on: vi.fn(),
+    flyTo: vi.fn(),
+    fitBounds: vi.fn(),
+    remove: vi.fn(),
+  })),
+  Marker: vi.fn(() => ({
+    setLngLat: vi.fn().mockReturnThis(),
+    addTo: vi.fn().mockReturnThis(),
+    remove: vi.fn(),
+  })),
+  LngLatBounds: vi.fn(() => ({
+    extend: vi.fn(),
+  })),
+  NavigationControl: vi.fn(),
+  FullscreenControl: vi.fn(),
+  GeolocateControl: vi.fn(),
+  setWorkerUrl: vi.fn(),
 }))
 
 // Mock XLSX

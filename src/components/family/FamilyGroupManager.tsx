@@ -43,6 +43,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Plus, Edit, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
+import { useAuth } from '@/contexts/AuthContext';
 
 const formSchema = z.object({
   name: z.string().min(1, 'Family group name is required'),
@@ -56,6 +57,7 @@ interface FamilyGroupManagerProps {
 }
 
 export const FamilyGroupManager: React.FC<FamilyGroupManagerProps> = ({ onGroupChange }) => {
+  const { canWrite } = useAuth();
   const [groups, setGroups] = useState<FamilyGroup[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
@@ -183,6 +185,7 @@ export const FamilyGroupManager: React.FC<FamilyGroupManagerProps> = ({ onGroupC
             Organize your family members into groups like "Mother's Side", "Father's Side", "In-Laws", etc.
           </p>
         </div>
+        {canWrite && (
         <Dialog open={isCreateDialogOpen} onOpenChange={setIsCreateDialogOpen}>
           <DialogTrigger asChild>
             <Button>
@@ -242,6 +245,7 @@ export const FamilyGroupManager: React.FC<FamilyGroupManagerProps> = ({ onGroupC
             </Form>
           </DialogContent>
         </Dialog>
+        )}
       </div>
 
       {isLoading ? (
@@ -251,10 +255,12 @@ export const FamilyGroupManager: React.FC<FamilyGroupManagerProps> = ({ onGroupC
           <CardContent className="py-8 text-center">
             <Users className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
             <p className="text-muted-foreground mb-4">No family groups yet</p>
+            {canWrite && (
             <Button onClick={() => setIsCreateDialogOpen(true)}>
               <Plus className="h-4 w-4 mr-2" />
               Create Your First Group
             </Button>
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -269,6 +275,7 @@ export const FamilyGroupManager: React.FC<FamilyGroupManagerProps> = ({ onGroupC
                       <CardDescription className="mt-1">{group.description}</CardDescription>
                     )}
                   </div>
+                  {canWrite && (
                   <div className="flex gap-1">
                     <Button
                       variant="ghost"
@@ -285,6 +292,7 @@ export const FamilyGroupManager: React.FC<FamilyGroupManagerProps> = ({ onGroupC
                       <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
+                  )}
                 </div>
               </CardHeader>
               <CardContent>

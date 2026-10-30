@@ -560,7 +560,8 @@ CREATE POLICY "Users can delete event participants for their events" ON public.e
 
 -- Create v_member_timeline view (combines stories and events for timeline display)
 DROP VIEW IF EXISTS public.v_member_timeline;
-CREATE VIEW public.v_member_timeline AS
+CREATE VIEW public.v_member_timeline
+WITH (security_invoker = true) AS
 -- Stories with their associated members
 SELECT 
     sm.family_member_id AS member_id,

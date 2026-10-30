@@ -44,7 +44,7 @@ const MobileLayout: React.FC<MobileLayoutProps> = ({
   icon
 }) => {
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, canWrite } = useAuth();
   const navigate = useNavigate();
 
   const handleProfileClick = () => {
@@ -174,6 +174,7 @@ const MobileLayout: React.FC<MobileLayoutProps> = ({
           ))}
 
           {/* Excel/Family data import/export links (sidebar only) */}
+          {isAdmin && (
           <a
             href="/import-family-data"
             className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-heritage-purple-light text-heritage-dark hover:text-heritage-purple transition-colors"
@@ -182,7 +183,9 @@ const MobileLayout: React.FC<MobileLayoutProps> = ({
             <Upload size={18} />
             <span>Import Family Data</span>
           </a>
-          
+          )}
+
+          {canWrite && (
           <a
             href="/export-family-data"
             className="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-heritage-purple-light text-heritage-dark hover:text-heritage-purple transition-colors"
@@ -191,6 +194,7 @@ const MobileLayout: React.FC<MobileLayoutProps> = ({
             <Download size={18} />
             <span>Export Family Data</span>
           </a>
+          )}
           
           <a
             href="/help"

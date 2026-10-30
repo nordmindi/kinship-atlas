@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { Album } from '@/types/albums';
 import { getAccessibleStorageUrl } from '@/utils/storageUrl';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface AlbumCardProps {
   album: Album;
@@ -20,6 +21,7 @@ interface AlbumCardProps {
 }
 
 const AlbumCard: React.FC<AlbumCardProps> = ({ album, onEdit, onDelete }) => {
+  const { canWrite } = useAuth();
   const [coverImageUrl, setCoverImageUrl] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -45,6 +47,7 @@ const AlbumCard: React.FC<AlbumCardProps> = ({ album, onEdit, onDelete }) => {
             <ImageIcon className="h-12 w-12 text-muted-foreground" />
           </div>
         )}
+        {canWrite && (
         <div className="absolute top-2 right-2 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
           <Button
             size="sm"
@@ -67,6 +70,7 @@ const AlbumCard: React.FC<AlbumCardProps> = ({ album, onEdit, onDelete }) => {
             <Trash2 className="h-3 w-3" />
           </Button>
         </div>
+        )}
       </div>
       <CardHeader className="pb-2">
         <h3 className="font-semibold text-sm truncate">{album.name}</h3>

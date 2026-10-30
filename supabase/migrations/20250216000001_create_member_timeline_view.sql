@@ -8,7 +8,8 @@ BEGIN;
 DROP VIEW IF EXISTS public.v_member_timeline;
 
 -- Create the view that unions stories and events
-CREATE VIEW public.v_member_timeline AS
+CREATE VIEW public.v_member_timeline
+WITH (security_invoker = true) AS
 -- Stories with their associated members
 SELECT 
     sm.family_member_id AS member_id,

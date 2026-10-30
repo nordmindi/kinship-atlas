@@ -798,6 +798,7 @@ const FamilyMemberDetailPage = () => {
                       <ImageIcon className="h-5 w-5" />
                       Photos & Media
                     </h2>
+                    {canWrite && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -806,6 +807,7 @@ const FamilyMemberDetailPage = () => {
                       <Upload className="h-4 w-4 mr-2" />
                       Upload
                     </Button>
+                    )}
                   </div>
                   <p className="text-sm text-heritage-neutral">
                     Manage photos and documents for {member.firstName} {member.lastName}
