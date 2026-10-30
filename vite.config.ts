@@ -17,6 +17,16 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
     port: 8080,
+    // Docker Desktop on Windows does not forward filesystem events into the container.
+    watch: {
+      usePolling: process.env.CHOKIDAR_USEPOLLING === "true",
+    },
+    proxy: {
+      "/agent/ollama": {
+        target: "http://127.0.0.1:11434",
+        rewrite: (requestPath) => requestPath.replace(/^\/agent\/ollama/, ""),
+      },
+    },
   },
   plugins: [
     react(),

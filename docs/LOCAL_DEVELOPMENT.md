@@ -46,6 +46,7 @@ This will:
 - Run database migrations
 - Set up the database schema
 - Start the Supabase Studio dashboard
+- Start the built web app at http://localhost:8082 (`npm run dev` on port 8080 is the live-reload server)
 
 ### 4. Seed the Database (Optional)
 
@@ -63,7 +64,8 @@ npm run dev
 
 ### 6. Access the Application
 
-- **Frontend**: http://localhost:5173
+- **Frontend (Docker)**: http://localhost:8082
+- **Frontend (`npm run dev`)**: http://localhost:8080
 - **Supabase Studio**: http://localhost:60002
 - **API (via proxy)**: http://localhost:60011
 - **Database**: localhost:60000

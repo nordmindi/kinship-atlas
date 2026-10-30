@@ -177,7 +177,8 @@ git clone <YOUR_GIT_URL>
    ```
 
 5. **Access the application**
-   - **Frontend**: http://localhost:5173 (or http://localhost:8080)
+   - **Frontend (Docker)**: http://localhost:8082
+   - **Frontend (`npm run dev`)**: http://localhost:8080
    - **Supabase Studio (Local)**: http://localhost:60002
    - **API (Local)**: http://localhost:60011 (via proxy) or http://localhost:60001 (direct)
 

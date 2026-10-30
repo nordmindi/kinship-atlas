@@ -5,6 +5,7 @@ import { UserProfile, UserRole } from '@/types';
 import { getUserProfile } from '@/services/userService';
 import { isAdmin, isEditor, isViewer, canWrite, canDelete, canManageUsers } from '@/lib/permissions';
 import { performCompleteLogout } from '@/utils/authUtils';
+import { withTimeout } from '@/utils/withTimeout';
 
 type AuthContextType = {
   user: User | null;
@@ -30,6 +31,19 @@ type AuthContextType = {
 
 /** Session expiry warning threshold in milliseconds (5 minutes) */
 const SESSION_EXPIRY_WARNING_MS = 5 * 60 * 1000;
+
+async function readSession() {
+  try {
+    const { data } = await withTimeout(
+      supabase.auth.getSession(),
+      8000,
+      'Reading the session took too long.'
+    );
+    return data.session;
+  } catch {
+    return null;
+  }
+}
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -67,8 +81,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const profile = await getUserProfile(userId);
 
-      // Check if user still has an active session
-      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const currentSession = await readSession();
 
       // If profile is null and user still has an active session, logout
       if (!profile && currentSession?.user?.id === userId) {
@@ -86,8 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.error('Error loading user profile:', err);
       setUserProfile(null);
 
-      // Check if user still has an active session
-      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const currentSession = await readSession();
 
       // If there's an error and user still has an active session, logout
       if (currentSession?.user?.id === userId) {
@@ -176,41 +188,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSession(data.session);
         setUser(data.session?.user || null);
 
-        // Load user profile if user exists
+        // Load user profile if user exists. A slow profile read must not keep the page on Loading.
         if (data.session?.user?.id) {
-          await loadUserProfile(data.session.user.id);
+          try {
+            await withTimeout(loadUserProfile(data.session.user.id), 15000, 'Loading your profile took too long.');
+          } catch (profileError) {
+            console.warn('Profile load did not finish:', profileError);
+          }
         }
 
         if (!isMounted) return;
 
         // Set up auth state listener
         const { data: { subscription: authSubscription } } = supabase.auth.onAuthStateChange(
-          async (event, newSession) => {
-            // Don't process auth state changes if component is unmounted
+          (event, newSession) => {
             if (!isMounted) return;
 
             setSession(newSession);
-            setUser(newSession?.user || null);
+            const nextUser = newSession?.user ?? null;
+            // Keep the same user object when the id has not changed, so open pages do not reload.
+            setUser((current) => (current?.id === nextUser?.id ? current : nextUser));
 
-            // Handle session expiration
-            if (event === 'SIGNED_OUT' || event === 'TOKEN_REFRESHED') {
-              if (event === 'SIGNED_OUT') {
-                setUserProfile(null);
-              }
-              // For TOKEN_REFRESHED, we don't need to reload the profile
-              // unless the user ID changed, which shouldn't happen
-              // Skip reloading profile on token refresh to prevent unnecessary loading
-              if (event === 'TOKEN_REFRESHED') {
-                return;
-              }
+            if (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
+              return;
             }
-
-            // Load user profile for new session (but not on token refresh)
-            if (newSession?.user?.id) {
-              await loadUserProfile(newSession.user.id);
-            } else {
+            if (event === 'SIGNED_OUT' || !nextUser) {
               setUserProfile(null);
+              return;
             }
+
+            const userId = nextUser.id;
+            window.setTimeout(() => {
+              if (isMounted) {
+                void loadUserProfile(userId);
+              }
+            }, 0);
           }
         );
 

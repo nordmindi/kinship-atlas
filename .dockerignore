@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-ssr
+docker-data
+.git
+.vercel
+coverage
+*.local
+.env
+.env.*
+test-results.json

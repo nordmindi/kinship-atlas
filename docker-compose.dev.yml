@@ -59,7 +59,7 @@ services:
       # GoTrue reads this via env var DB_NAMESPACE (default: auth).
       DB_NAMESPACE: auth
       GOTRUE_SITE_URL: http://localhost:8080
-      GOTRUE_URI_ALLOW_LIST: http://localhost:3000,https://localhost:3000,http://localhost:5173,http://localhost:8080,https://localhost:8080,http://localhost:60002
+      GOTRUE_URI_ALLOW_LIST: http://localhost:3000,https://localhost:3000,http://localhost:5173,http://localhost:8080,https://localhost:8080,http://localhost:8082,http://localhost:60002
       GOTRUE_DISABLE_SIGNUP: false
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_AUD: authenticated
@@ -232,6 +232,30 @@ services:
       rest:
         condition: service_started
       storage:
+        condition: service_started
+    restart: unless-stopped
+
+  # Built frontend. A Vite dev server over a Windows bind mount compiles every
+  # module on request, which makes page loads take tens of seconds.
+  # Host port 8082 stays clear of `npm run dev` on 8080.
+  web:
+    build:
+      context: .
+      dockerfile: docker/web/Dockerfile
+      args:
+        VITE_SUPABASE_MODE: local
+        VITE_SUPABASE_URL: http://localhost:60011
+        VITE_SUPABASE_URL_LOCAL: http://localhost:60011
+        VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0
+        VITE_SUPABASE_ANON_KEY_LOCAL: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0
+    image: kinship-atlas-web
+    container_name: kinship-atlas-web
+    ports:
+      - "8082:8082"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      proxy:
         condition: service_started
     restart: unless-stopped
 

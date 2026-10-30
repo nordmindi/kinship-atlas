@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { withTimeout } from '@/utils/withTimeout';
 import { FamilyMember, Relation, FamilyStory, FamilyEvent, GeoLocation } from '@/types';
 import { toast } from '@/hooks/use-toast';
 
@@ -92,10 +93,14 @@ export const getFamilyMembers = async (): Promise<FamilyMember[]> => {
       `;
     
     // Try to include optional columns if they exist
-    const { data, error } = await supabase
-      .from('family_members')
-      .select(selectFields)
-      .order('first_name');
+    const { data, error } = await withTimeout(
+      supabase
+        .from('family_members')
+        .select(selectFields)
+        .order('first_name'),
+      20000,
+      'Loading family members took too long.'
+    );
 
     if (error) {
       console.error('❌ Error fetching family members:', error);
@@ -103,9 +108,13 @@ export const getFamilyMembers = async (): Promise<FamilyMember[]> => {
     }
 
     // Get relations for all family members
-    const { data: relationsData, error: relationsError } = await supabase
-      .from('relations')
-      .select('id, from_member_id, to_member_id, relation_type, sibling_type');
+    const { data: relationsData, error: relationsError } = await withTimeout(
+      supabase
+        .from('relations')
+        .select('id, from_member_id, to_member_id, relation_type, sibling_type'),
+      20000,
+      'Loading family connections took too long.'
+    );
     
     if (relationsError) {
       console.error('❌ Error fetching relations:', relationsError);

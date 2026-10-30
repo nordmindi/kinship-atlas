@@ -55,7 +55,8 @@ import { TreeCollisionWarning } from '@/components/organisms/TreeCollisionWarnin
 import { TreeEdgeMarkers } from '@/components/organisms/TreeEdgeMarkers';
 import { FamilyMemberNode as FamilyMemberNodeType } from './types';
 import { FamilyMember } from '@/types';
-import { layoutService } from '@/services/layoutService';
+import { canPersistTreeLayout, layoutService } from '@/services/layoutService';
+import { useAuth } from '@/contexts/AuthContext';
 import { familyRelationshipManager } from '@/services/familyRelationshipManager';
 import { toast } from 'sonner';
 import { useTreeCollapse } from './hooks/useTreeCollapse';
@@ -77,6 +78,20 @@ interface FamilyTreeRendererProps {
 const nodeTypes = {
   familyMember: FamilyMemberNode,
 };
+
+function mergeLayoutNodes(base: Node[], updates: Node[]): Node[] {
+  if (base.length === 0) return updates;
+  const positions = new Map(updates.map(node => [node.id, node.position]));
+  const seen = new Set(base.map(node => node.id));
+  const merged = base.map(node => {
+    const position = positions.get(node.id);
+    return position ? { ...node, position } : node;
+  });
+  updates.forEach(node => {
+    if (!seen.has(node.id)) merged.push(node);
+  });
+  return merged;
+}
 
 const edgeTypes = {
   familyRelationship: FamilyRelationshipEdge,
@@ -109,6 +124,8 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
   familyMembers = [],
   onRelationshipCreated
 }) => {
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
   const [orientation, setOrientation] = React.useState<'horizontal' | 'vertical'>('vertical');
   const [focusMode, setFocusMode] = React.useState(false);
   const [focusMemberId, setFocusMemberId] = React.useState<string | null>(null);
@@ -165,6 +182,18 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
   
   // Track which nodes have already been logged to prevent duplicate logs
   const loggedNodesRef = useRef<Set<string>>(new Set());
+  // False until a load for the signed-in user has merged the saved arrangement.
+  const layoutHydratedRef = useRef(false);
+  const positionedNodesRef = useRef<Node[]>([]);
+  const userIdRef = useRef<string | null>(userId);
+  userIdRef.current = userId;
+  const persistPositionsRef = useRef<(nodesToSave: Node[]) => void>(() => {});
+  persistPositionsRef.current = (nodesToSave: Node[]) => {
+    positionedNodesRef.current = mergeLayoutNodes(positionedNodesRef.current, nodesToSave);
+    const id = userIdRef.current;
+    if (!id || !canPersistTreeLayout(layoutHydratedRef.current, positionedNodesRef.current.length, id)) return;
+    void layoutService.saveLayout(positionedNodesRef.current, id);
+  };
   
   // Function to preserve callbacks from nodes
   const preserveCallbacks = useCallback((nodes: Node[]) => {
@@ -474,56 +503,22 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
         }
         return n;
       });
+      positionedNodesRef.current = mergeLayoutNodes(positionedNodesRef.current, updated);
       return restoreCallbacks(updated);
     });
   }, [detectCollisions, setNodes, restoreCallbacks]);
   
-  // Update state when props change and apply persistent layout
-  useEffect(() => {
-    let isMounted = true;
-    
-    // Apply saved layout positions if available (async)
-    const applyLayout = async () => {
-      const nodesWithLayout = await layoutService.applyLayoutToNodes(nodes);
-      
-      if (!isMounted) return;
-      
-      // DIAGNOSTIC: Log incoming nodes
-      if (import.meta.env.DEV && nodes.length > 0) {
-        const sampleNode = nodes[0] as FamilyMemberNodeType;
-        console.log('📥 FamilyTreeRenderer: Received nodes prop', {
-          'totalNodes': nodes.length,
-          'sampleNodeId': sampleNode.id,
-          'sampleNodeHasOnEdit': !!(sampleNode as any).onEdit,
-          'sampleNodeHasOnViewProfile': !!(sampleNode as any).onViewProfile,
-          'sampleNodeDataKeys': Object.keys(sampleNode.data || {}),
-          'sampleNodeKeys': Object.keys(sampleNode)
-        });
-      }
-      
-      // Add collapse data and path highlighting to nodes
-      // Preserve all node properties including callbacks (onEdit, onViewProfile, etc.)
-      const nodesWithCollapseData = nodesWithLayout.map(node => {
+  const applyDecorations = useCallback((source: Node[]) => {
+    const decorated = source.map(node => {
       const nodeWithCallbacks = node as FamilyMemberNodeType;
-      const hasCallbacks = !!(nodeWithCallbacks.onEdit || nodeWithCallbacks.onViewProfile || nodeWithCallbacks.onViewTimeline);
-      
-      if (import.meta.env.DEV && !hasCallbacks) {
-        console.warn('⚠️ FamilyTreeRenderer: Node missing callbacks', node.id, {
-          'nodeKeys': Object.keys(node),
-          'nodeDataKeys': Object.keys(node.data || {})
-        });
-      }
-      
       return {
-        ...node, // Preserve all original node properties including onEdit, onViewProfile, etc.
-        // Explicitly preserve callbacks to ensure they're passed to the component
+        ...node,
         onEdit: nodeWithCallbacks.onEdit,
         onViewProfile: nodeWithCallbacks.onViewProfile,
         onAddRelation: nodeWithCallbacks.onAddRelation,
         onViewTimeline: nodeWithCallbacks.onViewTimeline,
         data: {
           ...node.data,
-          // Pass callbacks through data as well (React Flow may not pass direct props reliably)
           onEdit: nodeWithCallbacks.onEdit,
           onViewProfile: nodeWithCallbacks.onViewProfile,
           onAddRelation: nodeWithCallbacks.onAddRelation,
@@ -537,9 +532,8 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
         },
         style: {
           ...node.style,
-          // Highlight nodes in the path
-          border: highlightedPath.includes(node.id) 
-            ? '3px solid #9333ea' 
+          border: highlightedPath.includes(node.id)
+            ? '3px solid #9333ea'
             : pathStartMember === node.id
             ? '3px solid #3b82f6'
             : node.style?.border,
@@ -551,37 +545,49 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
         }
       };
     });
-    
-    const visibleNodes = getVisibleNodes(nodesWithCollapseData);
-    
-    // CRITICAL FIX: Preserve callbacks before setting nodes
-    preserveCallbacks(visibleNodes);
-    
-    // DIAGNOSTIC: Log nodes before setting state
-    if (import.meta.env.DEV && visibleNodes.length > 0) {
-      const sampleNode = visibleNodes[0] as FamilyMemberNodeType;
-      console.log('📤 FamilyTreeRenderer: Setting nodes state', {
-        'totalNodes': visibleNodes.length,
-        'sampleNodeId': sampleNode.id,
-        'sampleNodeHasOnEdit': !!(sampleNode as any).onEdit,
-        'sampleNodeHasOnViewProfile': !!(sampleNode as any).onViewProfile,
-        'sampleNodeDataHasOnEdit': !!(sampleNode.data as any)?.onEdit,
-        'sampleNodeDataHasOnViewProfile': !!(sampleNode.data as any)?.onViewProfile
-      });
+    preserveCallbacks(decorated);
+    return restoreCallbacks(getVisibleNodes(decorated));
+  }, [highlightedPath, pathStartMember, isCollapsed, getHiddenDescendantCount, toggleCollapse, getVisibleNodes, preserveCallbacks, restoreCallbacks]);
+
+  const applyDecorationsRef = useRef(applyDecorations);
+  applyDecorationsRef.current = applyDecorations;
+
+  // Load saved positions when the member graph or the signed-in user changes.
+  // Highlight and collapse are applied afterwards so they do not reload positions.
+  useEffect(() => {
+    if (!userId) {
+      layoutHydratedRef.current = false;
+      return;
     }
-    
-      // Restore callbacks to nodes before setting state
-      const nodesWithRestoredCallbacks = restoreCallbacks(visibleNodes);
-      setNodes(nodesWithRestoredCallbacks);
+
+    let isMounted = true;
+    layoutHydratedRef.current = false;
+
+    const applyLayout = async () => {
+      const result = await layoutService.loadLayoutForUser(userId);
+      if (!isMounted || result.status !== 'ready') return;
+
+      const withPositions = nodes.map(node => {
+        const savedPosition = result.layout?.nodePositions[node.id];
+        return savedPosition ? { ...node, position: savedPosition } : node;
+      });
+      positionedNodesRef.current = withPositions;
+      layoutHydratedRef.current = true;
+      setNodes(applyDecorationsRef.current(withPositions));
     };
-    
+
     applyLayout();
-    
+
     return () => {
       isMounted = false;
     };
-  }, [nodes, setNodes, getVisibleNodes, isCollapsed, getHiddenDescendantCount, highlightedPath, pathStartMember, toggleCollapse, preserveCallbacks, restoreCallbacks]);
-  
+  }, [nodes, userId, setNodes]);
+
+  useEffect(() => {
+    if (!layoutHydratedRef.current || positionedNodesRef.current.length === 0) return;
+    setNodes(applyDecorations(positionedNodesRef.current));
+  }, [applyDecorations, setNodes]);
+
   // DIAGNOSTIC: Monitor nodesState changes
   useEffect(() => {
     if (import.meta.env.DEV && nodesState.length > 0) {
@@ -624,17 +630,6 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
     setEdges(visibleEdges);
   }, [edges, setEdges, getVisibleEdges, highlightedPath]);
 
-  // Save layout when nodes change (debounced) - increased debounce for better performance
-  useEffect(() => {
-    const timeoutId = setTimeout(async () => {
-      if (nodesState.length > 0) {
-        await layoutService.saveLayout(nodesState);
-      }
-    }, 2000); // Save after 2 seconds of inactivity for better performance
-
-    return () => clearTimeout(timeoutId);
-  }, [nodesState]);
-  
   // Get the active ReactFlow instance based on current mode
   // This must be defined BEFORE handlers that use it
   const getActiveInstance = useCallback((): ReactFlowInstance | null => {
@@ -740,6 +735,7 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
       });
       
       // CRITICAL FIX: Preserve callbacks when updating nodes
+      persistPositionsRef.current(updatedNodes);
       setNodes(restoreCallbacks(updatedNodes));
       
       // Fit view after layout with proper timing and options
@@ -846,6 +842,7 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
       });
       
       // CRITICAL FIX: Preserve callbacks when updating nodes
+      persistPositionsRef.current(updatedNodes);
       setNodes(restoreCallbacks(updatedNodes));
       
       // Fit view after layout with proper timing
@@ -916,6 +913,7 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
       });
       
       // CRITICAL FIX: Preserve callbacks when updating nodes
+      persistPositionsRef.current(updatedNodes);
       setNodes(restoreCallbacks(updatedNodes));
       
       // Fit view after layout
@@ -1040,6 +1038,7 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
     });
     
     // CRITICAL FIX: Preserve callbacks when updating nodes
+    persistPositionsRef.current(updatedNodes);
     setNodes(restoreCallbacks(updatedNodes));
     
     // Fit view after layout
@@ -1195,6 +1194,7 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
     });
     
     // CRITICAL FIX: Preserve callbacks when updating nodes
+    persistPositionsRef.current(updatedNodes);
     setNodes(restoreCallbacks(updatedNodes));
     
     // Fit view after layout
@@ -1320,6 +1320,7 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
     });
     
     // CRITICAL FIX: Preserve callbacks when updating nodes
+    persistPositionsRef.current(updatedNodes);
     setNodes(restoreCallbacks(updatedNodes));
     
     // Fit view after layout
@@ -1481,6 +1482,7 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
         }
         return node;
       });
+      persistPositionsRef.current(updated);
       return restoreCallbacks(updated);
     });
     
@@ -1829,6 +1831,7 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
     setCollisionNodes(Array.from(new Set(allCollisions)));
     
     // CRITICAL FIX: Preserve callbacks when updating nodes during multi-drag
+    positionedNodesRef.current = mergeLayoutNodes(positionedNodesRef.current, updatedNodes);
     setNodes(restoreCallbacks(updatedNodes));
     
     // Update drag preview for the primary dragged node
@@ -1863,8 +1866,11 @@ const FamilyTreeRenderer: React.FC<FamilyTreeRendererProps> = ({
           }
           return n;
         });
+        positionedNodesRef.current = mergeLayoutNodes(positionedNodesRef.current, updated);
         return restoreCallbacks(updated);
       });
+    } else {
+      persistPositionsRef.current(positionedNodesRef.current);
     }
     
     // Cleanup

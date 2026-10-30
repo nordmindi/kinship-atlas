@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { processLock } from '@supabase/auth-js';
 import type { Database } from './types';
 
 // Determine which Supabase instance to use based on VITE_SUPABASE_MODE
@@ -24,6 +25,11 @@ const getSupabaseConfig = () => {
       // CRITICAL: Override any .env file values that use port 54321
       // The .env file might have old values, but we always want 60011 in dev
       let finalUrl = url || "http://localhost:60011";
+
+      // A truncated value such as "http://localhost:" has no port and cannot reach the proxy.
+      if (finalUrl === 'http://localhost:' || finalUrl === 'http://localhost' || finalUrl === 'https://localhost') {
+        finalUrl = 'http://localhost:60011';
+      }
       
       // If URL contains 54321, force it to 60011 (migration from old setup)
       if (finalUrl.includes('54321')) {
@@ -148,7 +154,16 @@ if (typeof window !== 'undefined') {
 
 // Create client AFTER cleanup is complete
 // This ensures Supabase-js doesn't load old sessions with mismatched URLs
-export const supabase = createClient<Database>(config.url, config.anonKey);
+// The browser lock stalls after the window is hidden, and every later request waits forever.
+// An in-tab lock still keeps auth changes in order without that stall.
+export const supabase = createClient<Database>(config.url, config.anonKey, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+    lock: processLock,
+  },
+});
 
 // Debug logging for development only
 if (import.meta.env.DEV) {

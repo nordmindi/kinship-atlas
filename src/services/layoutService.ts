@@ -1,18 +1,23 @@
-import { Node } from '@xyflow/react';
+import type { Node } from '@xyflow/react';
 import { supabase } from '@/integrations/supabase/client';
+import { canPersistTreeLayout, isLayoutExpired, layoutStorageKey } from './layoutPersistence';
+
+export { canPersistTreeLayout };
 
 export interface LayoutState {
   nodePositions: Record<string, { x: number; y: number }>;
   lastUpdated: string;
-  userId?: string;
+  userId: string;
 }
 
-class LayoutService {
-  private readonly STORAGE_KEY = 'kinship-atlas-family-tree-layout';
+/** `ready` means the signed-in user was known. `layout` is null when they have no saved arrangement. */
+export type LayoutLoadResult =
+  | { status: 'ready'; layout: LayoutState | null }
+  | { status: 'unavailable' };
 
-  /**
-   * Get current user ID
-   */
+const LEGACY_STORAGE_KEY = 'kinship-atlas-family-tree-layout';
+
+class LayoutService {
   private async getCurrentUserId(): Promise<string | null> {
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -23,13 +28,39 @@ class LayoutService {
     }
   }
 
+  private readLocal(userId: string): LayoutState | null {
+    const key = layoutStorageKey(userId);
+    const saved = localStorage.getItem(key);
+    if (!saved) return null;
+
+    try {
+      const layoutState = JSON.parse(saved) as LayoutState;
+      if (layoutState.userId !== userId || isLayoutExpired(layoutState.lastUpdated)) {
+        localStorage.removeItem(key);
+        return null;
+      }
+      return layoutState;
+    } catch (error) {
+      console.error('Failed to read layout from localStorage:', error);
+      localStorage.removeItem(key);
+      return null;
+    }
+  }
+
+  private writeLocal(layoutState: LayoutState): void {
+    localStorage.setItem(layoutStorageKey(layoutState.userId), JSON.stringify(layoutState));
+  }
+
   /**
-   * Save the current layout state to database (with localStorage fallback)
+   * Save positions for a known user. Does nothing when the user id is missing,
+   * so an anonymous automatic layout cannot replace a stored arrangement.
    */
   async saveLayout(nodes: Node[], userId?: string): Promise<void> {
     try {
+      const currentUserId = userId || await this.getCurrentUserId();
+      if (!currentUserId) return;
+
       const nodePositions: Record<string, { x: number; y: number }> = {};
-      
       nodes.forEach(node => {
         nodePositions[node.id] = {
           x: node.position.x,
@@ -40,126 +71,101 @@ class LayoutService {
       const layoutState: LayoutState = {
         nodePositions,
         lastUpdated: new Date().toISOString(),
-        userId
+        userId: currentUserId
       };
 
-      // Try to save to database first
-      const currentUserId = userId || await this.getCurrentUserId();
-      if (currentUserId) {
-        try {
-          const { error: dbError } = await supabase
-            .from('user_tree_layouts' as any)
-            .upsert({
-              user_id: currentUserId,
-              node_positions: nodePositions,
-              updated_at: new Date().toISOString()
-            }, {
-              onConflict: 'user_id'
-            });
+      try {
+        const { error: dbError } = await supabase
+          .from('user_tree_layouts' as any)
+          .upsert({
+            user_id: currentUserId,
+            node_positions: nodePositions,
+            updated_at: layoutState.lastUpdated
+          }, {
+            onConflict: 'user_id'
+          });
 
-          if (!dbError) {
-            // Also save to localStorage as backup
-            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(layoutState));
-            return;
-          } else {
-            console.warn('⚠️ Failed to save to database, falling back to localStorage:', dbError);
-          }
-        } catch (dbError) {
-          console.warn('⚠️ Database save failed, falling back to localStorage:', dbError);
+        if (dbError) {
+          console.warn('Failed to save layout to database, keeping a browser copy:', dbError);
         }
+      } catch (dbError) {
+        console.warn('Database save failed, keeping a browser copy:', dbError);
       }
 
-      // Fallback to localStorage
-      localStorage.setItem(this.STORAGE_KEY, JSON.stringify(layoutState));
+      this.writeLocal(layoutState);
     } catch (error) {
       console.error('Failed to save layout state:', error);
     }
   }
 
   /**
-   * Load the saved layout state from database (with localStorage fallback)
+   * Load the signed-in user's layout.
+   * A database failure with no browser copy is `unavailable`, not an empty layout,
+   * so the caller must not write the automatic positions over the server row.
+   * An expired browser copy is removed and does not delete the database row.
    */
-  async loadLayout(): Promise<LayoutState | null> {
+  async loadLayoutForUser(userId: string | null): Promise<LayoutLoadResult> {
+    if (!userId) return { status: 'unavailable' };
+
     try {
-      // Try to load from database first
-      const currentUserId = await this.getCurrentUserId();
-      if (currentUserId) {
-        try {
-          const { data, error: dbError } = await supabase
-            .from('user_tree_layouts' as any)
-            .select('node_positions, updated_at')
-            .eq('user_id', currentUserId)
-            .single();
+      const { data, error: dbError } = await supabase
+        .from('user_tree_layouts' as any)
+        .select('node_positions, updated_at')
+        .eq('user_id', userId)
+        .single();
 
-          if (!dbError && data) {
-            const layoutData = data as unknown as { node_positions: Record<string, { x: number; y: number }>; updated_at: string | null };
-            const layoutState: LayoutState = {
-              nodePositions: layoutData.node_positions,
-              lastUpdated: layoutData.updated_at || new Date().toISOString(),
-              userId: currentUserId
-            };
-            // Also sync to localStorage as backup
-            localStorage.setItem(this.STORAGE_KEY, JSON.stringify(layoutState));
-            return layoutState;
-          } else if (dbError && dbError.code !== 'PGRST116') { // PGRST116 = no rows returned
-            console.warn('⚠️ Database load failed, falling back to localStorage:', dbError);
-          }
-        } catch (dbError) {
-          console.warn('⚠️ Database load failed, falling back to localStorage:', dbError);
-        }
+      if (!dbError && data) {
+        const layoutData = data as unknown as { node_positions: Record<string, { x: number; y: number }>; updated_at: string | null };
+        const layoutState: LayoutState = {
+          nodePositions: layoutData.node_positions,
+          lastUpdated: layoutData.updated_at || new Date().toISOString(),
+          userId
+        };
+        this.writeLocal(layoutState);
+        return { status: 'ready', layout: layoutState };
       }
 
-      // Fallback to localStorage
-      const saved = localStorage.getItem(this.STORAGE_KEY);
-      if (!saved) return null;
-
-      const layoutState: LayoutState = JSON.parse(saved);
-      
-      // Check if the layout is not too old (e.g., within 30 days)
-      const lastUpdated = new Date(layoutState.lastUpdated);
-      const thirtyDaysAgo = new Date();
-      thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-      if (lastUpdated < thirtyDaysAgo) {
-        console.log('Layout state is too old, clearing...');
-        await this.clearLayout();
-        return null;
+      if (dbError && dbError.code !== 'PGRST116') {
+        console.warn('Database load failed, using this user\'s browser copy:', dbError);
+        const localLayout = this.readLocal(userId);
+        return localLayout
+          ? { status: 'ready', layout: localLayout }
+          : { status: 'unavailable' };
       }
-
-      console.log('Layout state loaded from localStorage:', layoutState);
-      return layoutState;
-    } catch (error) {
-      console.error('Failed to load layout state:', error);
-      return null;
+    } catch (dbError) {
+      console.warn('Database load failed, using this user\'s browser copy:', dbError);
+      const localLayout = this.readLocal(userId);
+      return localLayout
+        ? { status: 'ready', layout: localLayout }
+        : { status: 'unavailable' };
     }
+
+    return { status: 'ready', layout: this.readLocal(userId) };
   }
 
-  /**
-   * Apply saved positions to nodes
-   */
-  async applyLayoutToNodes(nodes: Node[]): Promise<Node[]> {
-    const savedLayout = await this.loadLayout();
-    if (!savedLayout) return nodes;
+  async loadLayout(userId?: string): Promise<LayoutState | null> {
+    const currentUserId = userId || await this.getCurrentUserId();
+    const result = await this.loadLayoutForUser(currentUserId);
+    return result.status === 'ready' ? result.layout : null;
+  }
+
+  async applyLayoutToNodes(nodes: Node[], userId?: string): Promise<Node[]> {
+    const currentUserId = userId || await this.getCurrentUserId();
+    const result = await this.loadLayoutForUser(currentUserId);
+    if (result.status !== 'ready' || !result.layout) return nodes;
 
     return nodes.map(node => {
-      const savedPosition = savedLayout.nodePositions[node.id];
+      const savedPosition = result.layout?.nodePositions[node.id];
       if (savedPosition) {
-        return {
-          ...node,
-          position: savedPosition
-        };
+        return { ...node, position: savedPosition };
       }
       return node;
     });
   }
 
-  /**
-   * Clear the saved layout state (from both database and localStorage)
-   */
-  async clearLayout(): Promise<void> {
+  async clearLayout(userId?: string): Promise<void> {
     try {
-      // Try to clear from database first
-      const currentUserId = await this.getCurrentUserId();
+      const currentUserId = userId || await this.getCurrentUserId();
       if (currentUserId) {
         try {
           const { error: dbError } = await supabase
@@ -167,59 +173,46 @@ class LayoutService {
             .delete()
             .eq('user_id', currentUserId);
 
-          if (!dbError) {
-            console.log('✅ Layout cleared from database');
-          } else {
-            console.warn('⚠️ Failed to clear from database:', dbError);
+          if (dbError) {
+            console.warn('Failed to clear layout from database:', dbError);
           }
         } catch (dbError) {
-          console.warn('⚠️ Database clear failed:', dbError);
+          console.warn('Database clear failed:', dbError);
         }
+        localStorage.removeItem(layoutStorageKey(currentUserId));
       }
 
-      // Also clear from localStorage
-      localStorage.removeItem(this.STORAGE_KEY);
-      console.log('Layout state cleared from localStorage');
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
     } catch (error) {
       console.error('Failed to clear layout state:', error);
     }
   }
 
-  /**
-   * Check if there's a saved layout
-   */
-  async hasSavedLayout(): Promise<boolean> {
+  async hasSavedLayout(userId?: string): Promise<boolean> {
     try {
-      // Check database first
-      const currentUserId = await this.getCurrentUserId();
-      if (currentUserId) {
-        try {
-          const { data, error } = await supabase
-            .from('user_tree_layouts' as any)
-            .select('id')
-            .eq('user_id', currentUserId)
-            .single();
+      const currentUserId = userId || await this.getCurrentUserId();
+      if (!currentUserId) return false;
 
-          if (!error && data) {
-            return true;
-          }
-        } catch (error) {
-          // Fall through to localStorage check
-        }
+      try {
+        const { data, error } = await supabase
+          .from('user_tree_layouts' as any)
+          .select('id')
+          .eq('user_id', currentUserId)
+          .single();
+
+        if (!error && data) return true;
+      } catch {
+        // Fall through to this user's browser copy.
       }
 
-      // Fallback to localStorage
-      return localStorage.getItem(this.STORAGE_KEY) !== null;
-    } catch (error) {
-      return localStorage.getItem(this.STORAGE_KEY) !== null;
+      return this.readLocal(currentUserId) !== null;
+    } catch {
+      return false;
     }
   }
 
-  /**
-   * Get layout metadata
-   */
-  async getLayoutInfo(): Promise<{ lastUpdated: string; nodeCount: number } | null> {
-    const savedLayout = await this.loadLayout();
+  async getLayoutInfo(userId?: string): Promise<{ lastUpdated: string; nodeCount: number } | null> {
+    const savedLayout = await this.loadLayout(userId);
     if (!savedLayout) return null;
 
     return {
@@ -228,15 +221,10 @@ class LayoutService {
     };
   }
 
-  /**
-   * Clear all layout data (useful for testing)
-   */
   async clearAllLayoutData(): Promise<void> {
     try {
-      // Clear layout state (from both database and localStorage)
       await this.clearLayout();
-      
-      // Clear any other related localStorage data
+
       const keysToRemove = [];
       for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);
@@ -244,10 +232,8 @@ class LayoutService {
           keysToRemove.push(key);
         }
       }
-      
+
       keysToRemove.forEach(key => localStorage.removeItem(key));
-      
-      console.log('All layout data cleared');
     } catch (error) {
       console.error('Failed to clear layout data:', error);
     }
